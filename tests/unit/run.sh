@@ -84,8 +84,11 @@ expect "hosts and MACs of the list, MAC in upper case" "nas=AA:BB:CC:DD:EE:01,pc
 	"$(field "join(',', map(r.lists[0].hosts, (h) => h.id + '=' + h.mac))" GET /lists "$ALICE")"
 expect "invalid hosts are left out of a list" "nas,srv_labo" "$(field "join(',', map(r.lists[0].hosts, (h) => h.id))" GET /lists "$BOB")"
 expect "a user whose only list is missing sees no list" 0 "$(field "length(r.lists)" GET /lists "$EVE")"
-expect "list not allowed: 403" 403 "$(status POST /lists/labo/wake "$ALICE")"
 expect "unknown list: 404" 404 "$(status POST /lists/nope/wake "$ALICE")"
+expect "a list of another user gets the same answer as a missing list" \
+	"$(cgi POST /lists/nope/wake "$ALICE")" "$(cgi POST /lists/labo/wake "$ALICE")"
+expect "the same for one host of a list of another user" \
+	"$(cgi POST /lists/nope/hosts/nas/wake "$ALICE")" "$(cgi POST /lists/labo/hosts/nas/wake "$ALICE")"
 expect "host not in the list: 404" 404 "$(status POST /lists/bureau/hosts/srv_labo/wake "$ALICE")"
 expect "unknown endpoint: 404" 404 "$(status POST /lists/bureau "$ALICE")"
 expect "GET on a wake endpoint: 405" 405 "$(status GET /lists/bureau/wake "$ALICE")"

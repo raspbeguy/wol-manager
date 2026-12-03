@@ -70,11 +70,11 @@ require_method(method, 'POST');
 const list_id = parts[1];
 const host_id = is_wake_host ? parts[3] : null;
 
-if (!cfg.lists[list_id])
-	reply('404 Not Found', { error: 'unknown list' });
-
+// A list that the user cannot wake gets the same answer as a list that does
+// not exist, so that a token does not show the lists of other users. allow
+// holds only lists that exist.
 if (!(list_id in user.allow))
-	reply('403 Forbidden', { error: 'list not allowed' });
+	reply('404 Not Found', { error: 'unknown list' });
 
 const hosts = wm.targets(cfg, list_id, host_id);
 

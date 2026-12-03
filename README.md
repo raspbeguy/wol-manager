@@ -91,8 +91,7 @@ Each request must have the header `Authorization: Bearer <token>`.
 |---|---|
 | `200` | The request succeeded. |
 | `401` | The token is missing or unknown, or the user is disabled. |
-| `403` | The list is not allowed for this user. |
-| `404` | Unknown path, list, or host, or the host is not in the list. |
+| `404` | Unknown path, list, or host, or the host is not in the list. A list that the user cannot wake also gets `404`, so that a token does not show the lists of other users. |
 | `405` | Wrong HTTP method. |
 | `500` | `etherwake` failed for one host or more. `results` gives the result for each host. |
 | `503` | The API is disabled (`globals.enabled` is `0`). |
