@@ -9,6 +9,7 @@ import { sha256 } from 'digest';
 
 const CONFIG = 'wol_manager';
 const ETHERWAKE = '/usr/bin/etherwake';
+const URANDOM = '/dev/urandom';
 const TOKEN_BYTES = 32;
 
 const RE_ID = /^[A-Za-z0-9_]+$/;
@@ -159,17 +160,19 @@ function wake(host, who) {
 }
 
 // Create a new token for an existing user. Only the SHA-256 hash is stored.
-// Return the token in clear text, or null if the user does not exist.
+// Return the token in clear text, or null if the user does not exist. Throw
+// if there are no random bytes: the user exists, and the caller must not say
+// otherwise. The previous token stays valid in that case.
 function token_new(user_id) {
 	const uci = cursor();
 
 	if (!is_id(user_id) || uci.get(CONFIG, user_id) != 'user')
 		return null;
 
-	const raw = readfile('/dev/urandom', TOKEN_BYTES);
+	const raw = readfile(URANDOM, TOKEN_BYTES);
 
 	if (raw == null || length(raw) != TOKEN_BYTES)
-		return null;
+		die(`cannot read ${TOKEN_BYTES} random bytes from ${URANDOM}`);
 
 	const token = hexenc(raw);
 

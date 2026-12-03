@@ -45,7 +45,14 @@ case 'token':
 	if (length(args) != 1)
 		usage();
 
-	const token = wm.token_new(args[0]);
+	let token;
+
+	try {
+		token = wm.token_new(args[0]);
+	}
+	catch (e) {
+		die(e.message);
+	}
 
 	if (!token)
 		die(`unknown user '${args[0]}'`);

@@ -8,7 +8,9 @@ trap 'rm -rf "$T"' EXIT
 
 mkdir "$T/lib"
 cp tests/mock/uci.uc tests/mock/digest.uc "$T/lib/"
-sed "s#'/usr/bin/etherwake'#'$PWD/tests/mock/bin/etherwake'#" files/wol_manager.uc > "$T/lib/wol_manager.uc"
+sed -e "s#'/usr/bin/etherwake'#'$PWD/tests/mock/bin/etherwake'#" -e "s#'/dev/urandom'#'$T/urandom'#" \
+	files/wol_manager.uc > "$T/lib/wol_manager.uc"
+ln -s /dev/urandom "$T/urandom"
 cp tests/unit/config.json "$T/config.json"
 
 export MOCK_UCI="$T/config.json" MOCK_LOG="$T/calls.log"
@@ -67,6 +69,14 @@ expect "the clear token is not stored" 0 "$(grep -c "$ALICE" "$T/config.json" ||
 expect "token for an unknown user fails" 1 "$(rc cli token nobody)"
 expect "token for a section of another type fails" 1 "$(rc cli token nas)"
 expect "token for an invalid section name fails" 1 "$(rc cli token 'a.b')"
+rm "$T/urandom"
+: > "$T/urandom"
+expect "no random bytes: the CLI says so, not 'unknown user'" \
+	"wol-manager: cannot read 32 random bytes from $T/urandom" "$(cli token alice 2>&1 >/dev/null)"
+expect "no random bytes: the CLI exits 1" 1 "$(rc cli token alice)"
+expect "no random bytes: the previous token stays valid" 200 "$(status GET /lists "$ALICE")"
+rm "$T/urandom"
+ln -s /dev/urandom "$T/urandom"
 
 echo "--- authentication"
 expect "no token: 401" 401 "$(status GET /lists)"
