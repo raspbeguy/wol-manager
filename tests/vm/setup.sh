@@ -16,6 +16,9 @@ if [ ! -f "$IMAGE_GZ" ]; then
 fi
 
 if [ ! -f "$IMAGE" ]; then
+	# A new image has no key yet. The marker below tells about the key, not
+	# about the image, so remove it to inject again.
+	rm -f .injected
 	gunzip -c "$IMAGE_GZ" > "$IMAGE.tmp"
 	mv "$IMAGE.tmp" "$IMAGE"
 fi

@@ -37,6 +37,10 @@ magic() {
 }
 
 echo "--- install"
+# Remove what an earlier run on this VM left, so that the checks below see the
+# configuration of the package and not the test configuration of that run:
+# `apk add` of the same apk does nothing, and keeps a changed config file.
+"$SSH" 'apk del wol-manager >/dev/null 2>&1; rm -f /etc/config/wol_manager'
 "$SSH" 'cat > /tmp/wol-manager.apk' < "$APK"
 "$SSH" 'apk update >/dev/null && apk add --allow-untrusted /tmp/wol-manager.apk tcpdump' | tail -n 3
 expect "the configuration file is readable by root only" "-rw-------" "$("$SSH" 'ls -l /etc/config/wol_manager' | cut -c1-10)"
@@ -73,7 +77,8 @@ config user 'alice'
 config user 'bob'
 	list allow 'labo'
 EOF
-MARK="wol-manager-integration-$$"
+# The time makes the marker unique: a PID alone can come back in a later run.
+MARK="wol-manager-integration-$(date +%s)-$$"
 "$SSH" "logger -t wol-manager-test $MARK"
 ALICE=$("$SSH" wol-manager token alice 2>/dev/null)
 BOB=$("$SSH" wol-manager token bob 2>/dev/null)
