@@ -73,7 +73,7 @@ wol-manager token alice
 | `wol-manager revoke <user>` | Removes the token of the user. |
 | `wol-manager show [<user>]` | Shows the users, their lists, and the hosts of each list. |
 | `wol-manager wake <list> [<host>]` | Wakes the hosts of a list, or one host of the list. |
-| `wol-manager check` | Reports configuration errors: invalid MAC or interface, invalid `enabled` value, reference to a missing host or list. |
+| `wol-manager check` | Reports configuration errors: invalid MAC or interface, invalid `enabled` value, reference to a missing host or list, host or list given twice. |
 
 The router stores only the SHA-256 hash of each token. If a user loses their token, create a new one.
 

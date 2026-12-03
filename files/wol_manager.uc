@@ -47,8 +47,8 @@ function is_id(s) {
 	return type(s) == 'string' && match(s, RE_ID) != null;
 }
 
-// Read the configuration. Invalid hosts and dangling references are left
-// out of the result and reported in `errors`.
+// Read the configuration. Invalid hosts, dangling references and entries
+// given twice are left out of the result and reported in `errors`.
 function load() {
 	const uci = cursor();
 	const globals = uci.get_all(CONFIG, 'globals') ?? {};
@@ -79,7 +79,9 @@ function load() {
 		const hosts = [];
 
 		for (let h in to_list(s.host)) {
-			if (cfg.hosts[h])
+			if (h in hosts)
+				push(cfg.errors, `hostlist '${id}': host '${h}' is given twice`);
+			else if (cfg.hosts[h])
 				push(hosts, h);
 			else
 				push(cfg.errors, `hostlist '${id}': unknown or invalid host '${h}'`);
@@ -93,7 +95,9 @@ function load() {
 		const allow = [];
 
 		for (let l in to_list(s.allow)) {
-			if (cfg.lists[l])
+			if (l in allow)
+				push(cfg.errors, `user '${id}': hostlist '${l}' is given twice`);
+			else if (cfg.lists[l])
 				push(allow, l);
 			else
 				push(cfg.errors, `user '${id}': unknown hostlist '${l}'`);

@@ -46,7 +46,9 @@ echo "--- configuration check"
 expect "check lists every invalid entry" \
 "host 'bad': invalid MAC address '02:00:00:00:00'
 host 'badif': invalid interface 'br-lan; reboot'
+hostlist 'bureau': host 'nas' is given twice
 hostlist 'labo': unknown or invalid host 'ghost'
+user 'alice': hostlist 'bureau' is given twice
 user 'eve': unknown hostlist 'missing'
 user 'hal': invalid value 'nope' for enabled" "$(cli check || true)"
 expect "check exits 1 when the configuration has errors" 1 "$(rc cli check)"
@@ -79,8 +81,8 @@ expect "the scheme is case-insensitive" 200 "$(env REQUEST_METHOD=GET PATH_INFO=
 	ucode -L "$T/lib" files/wol.cgi | tr -d '\r' | sed -n '1s/^Status: \([0-9]*\).*/\1/p')"
 
 echo "--- authorization"
-expect "alice sees only her list" bureau "$(field "join(',', map(r.lists, (l) => l.id))" GET /lists "$ALICE")"
-expect "hosts and MACs of the list, MAC in upper case" "nas=AA:BB:CC:DD:EE:01,pc_alice=AA:BB:CC:DD:EE:02" \
+expect "alice sees only her list, once although it is given twice" bureau "$(field "join(',', map(r.lists, (l) => l.id))" GET /lists "$ALICE")"
+expect "hosts and MACs of the list, MAC in upper case, a host given twice once" "nas=AA:BB:CC:DD:EE:01,pc_alice=AA:BB:CC:DD:EE:02" \
 	"$(field "join(',', map(r.lists[0].hosts, (h) => h.id + '=' + h.mac))" GET /lists "$ALICE")"
 expect "invalid hosts are left out of a list" "nas,srv_labo" "$(field "join(',', map(r.lists[0].hosts, (h) => h.id))" GET /lists "$BOB")"
 expect "a user whose only list is missing sees no list" 0 "$(field "length(r.lists)" GET /lists "$EVE")"
@@ -98,7 +100,7 @@ expect "POST on /lists: 405" 405 "$(status POST /lists "$ALICE")"
 echo "--- wake"
 : > "$MOCK_LOG"
 expect "wake a list: 200" 200 "$(status POST /lists/bureau/wake "$ALICE")"
-expect "etherwake gets the interface and the MAC of each host" \
+expect "etherwake gets the interface and the MAC of each host, once" \
 "etherwake -i br-lan AA:BB:CC:DD:EE:01
 etherwake -i lan2 AA:BB:CC:DD:EE:02" "$(grep '^etherwake' "$MOCK_LOG")"
 expect "each wake is logged with the user and the list" 2 "$(grep -c '^logger -t wol-manager user=alice list=bureau host=.* result=ok$' "$MOCK_LOG")"
