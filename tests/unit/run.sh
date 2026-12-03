@@ -47,7 +47,8 @@ expect "check lists every invalid entry" \
 "host 'bad': invalid MAC address '02:00:00:00:00'
 host 'badif': invalid interface 'br-lan; reboot'
 hostlist 'labo': unknown or invalid host 'ghost'
-user 'eve': unknown hostlist 'missing'" "$(cli check || true)"
+user 'eve': unknown hostlist 'missing'
+user 'hal': invalid value 'nope' for enabled" "$(cli check || true)"
 expect "check exits 1 when the configuration has errors" 1 "$(rc cli check)"
 
 echo "--- tokens"
@@ -55,6 +56,9 @@ ALICE=$(cli token alice 2>/dev/null)
 BOB=$(cli token bob 2>/dev/null)
 DAVE=$(cli token dave 2>/dev/null)
 EVE=$(cli token eve 2>/dev/null)
+FRED=$(cli token fred 2>/dev/null)
+GUS=$(cli token gus 2>/dev/null)
+HAL=$(cli token hal 2>/dev/null)
 expect "a token is 64 lowercase hex digits" 1 "$(echo "$ALICE" | grep -cE '^[0-9a-f]{64}$')"
 expect "two tokens differ" 1 "$([ "$ALICE" != "$BOB" ] && echo 1)"
 expect "the clear token is not stored" 0 "$(grep -c "$ALICE" "$T/config.json" || true)"
@@ -67,6 +71,9 @@ expect "no token: 401" 401 "$(status GET /lists)"
 expect "unknown token: 401" 401 "$(status GET /lists 0000000000000000000000000000000000000000000000000000000000000000)"
 expect "malformed token: 401" 401 "$(status GET /lists "x'; rm -rf /")"
 expect "disabled user: 401" 401 "$(status GET /lists "$DAVE")"
+expect "a user disabled with 'off' is disabled: 401" 401 "$(status GET /lists "$FRED")"
+expect "a user enabled with 'yes' is enabled: 200" 200 "$(status GET /lists "$GUS")"
+expect "a user whose enabled cannot be read is disabled: 401" 401 "$(status GET /lists "$HAL")"
 expect "401 names the Bearer scheme" 1 "$(cgi GET /lists | grep -c '^WWW-Authenticate: Bearer')"
 expect "the scheme is case-insensitive" 200 "$(env REQUEST_METHOD=GET PATH_INFO=/lists HTTP_AUTHORIZATION="bearer $ALICE" \
 	ucode -L "$T/lib" files/wol.cgi | tr -d '\r' | sed -n '1s/^Status: \([0-9]*\).*/\1/p')"
@@ -112,12 +119,18 @@ echo "--- CLI"
 expect "wake from the CLI exits 1 if a host fails" 1 "$(rc cli wake labo)"
 expect "wake of one host from the CLI" 0 "$(rc cli wake bureau nas)"
 expect "wake of a host outside the list fails" 1 "$(rc cli wake bureau srv_labo)"
-expect "show prints each user" "alice bob dave eve" "$(cli show | grep -v '^ ' | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
+expect "show prints each user" "alice bob dave eve fred gus hal" "$(cli show | grep -v '^ ' | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
 expect "show of an unknown user fails" 1 "$(rc cli show nobody)"
 expect "no command prints the usage and fails" 1 "$(rc cli)"
 
 echo "--- global switch"
 sed -i 's/"enabled": "1", "iface"/"enabled": "0", "iface"/' "$T/config.json"
 expect "disabled API: 503" 503 "$(status GET /lists "$ALICE")"
+sed -i 's/"enabled": "0", "iface"/"enabled": "no", "iface"/' "$T/config.json"
+expect "API disabled with 'no': 503" 503 "$(status GET /lists "$ALICE")"
+sed -i 's/"enabled": "no", "iface"/"enabled": "nope", "iface"/' "$T/config.json"
+expect "API whose enabled cannot be read: 503" 503 "$(status GET /lists "$ALICE")"
+expect "check reports the global enabled that cannot be read" 1 \
+	"$(cli check | grep -c "^globals 'globals': invalid value 'nope' for enabled$")"
 
 exit "$fail"

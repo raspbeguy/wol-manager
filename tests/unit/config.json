@@ -11,6 +11,9 @@
 		{ ".name": "alice", ".type": "user", "allow": [ "bureau" ] },
 		{ ".name": "bob", ".type": "user", "allow": "labo" },
 		{ ".name": "dave", ".type": "user", "enabled": "0", "allow": [ "bureau" ] },
-		{ ".name": "eve", ".type": "user", "allow": [ "missing" ] }
+		{ ".name": "eve", ".type": "user", "allow": [ "missing" ] },
+		{ ".name": "fred", ".type": "user", "enabled": "off", "allow": [ "bureau" ] },
+		{ ".name": "gus", ".type": "user", "enabled": "yes", "allow": [ "bureau" ] },
+		{ ".name": "hal", ".type": "user", "enabled": "nope", "allow": [ "bureau" ] }
 	]
 }

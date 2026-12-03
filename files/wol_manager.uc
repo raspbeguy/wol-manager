@@ -16,6 +16,26 @@ const RE_MAC = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const RE_IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
 const RE_TOKEN = /^[0-9a-f]{64}$/;
 
+// The words that config_get_bool of OpenWrt reads as true and as false.
+const BOOL_TRUE = [ '1', 'on', 'true', 'yes', 'enabled' ];
+const BOOL_FALSE = [ '0', 'off', 'false', 'no', 'disabled' ];
+
+// Read a UCI boolean. An option that is not set gives `dflt`. Any other value
+// gives false and an entry in `errors`: an `enabled` option that cannot be read
+// must not leave the API or a user enabled.
+function to_bool(v, dflt, errors, where) {
+	if (v == null)
+		return dflt;
+
+	if (v in BOOL_TRUE)
+		return true;
+
+	if (!(v in BOOL_FALSE))
+		push(errors, `${where}: invalid value '${v}' for enabled`);
+
+	return false;
+}
+
 function to_list(v) {
 	if (type(v) == 'array')
 		return v;
@@ -32,13 +52,14 @@ function is_id(s) {
 function load() {
 	const uci = cursor();
 	const globals = uci.get_all(CONFIG, 'globals') ?? {};
+	const errors = [];
 	const cfg = {
-		enabled: globals.enabled != '0',
+		enabled: to_bool(globals.enabled, true, errors, "globals 'globals'"),
 		iface: globals.iface ?? 'br-lan',
 		hosts: {},
 		lists: {},
 		users: {},
-		errors: []
+		errors
 	};
 
 	uci.foreach(CONFIG, 'host', (s) => {
@@ -80,7 +101,7 @@ function load() {
 
 		cfg.users[id] = {
 			id,
-			enabled: s.enabled != '0',
+			enabled: to_bool(s.enabled, true, cfg.errors, `user '${id}'`),
 			has_token: s.token_hash != null,
 			token_hash: s.token_hash,
 			allow

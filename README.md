@@ -35,6 +35,8 @@ The code is `ucode`. The packages are architecture-independent (`PKGARCH:=all`) 
 
 Each user has their own lists. A list can be shared by several users, and a host can be in several lists. Section names contain only letters, digits, and `_`.
 
+`enabled` is `1` when it is not set. It takes the boolean words of UCI: `1`, `yes`, `on`, `true`, `enabled`, or `0`, `no`, `off`, `false`, `disabled`. Any other value disables the user or the API, and `wol-manager check` reports it.
+
 ### Example with `uci`
 
 ```sh
@@ -71,7 +73,7 @@ wol-manager token alice
 | `wol-manager revoke <user>` | Removes the token of the user. |
 | `wol-manager show [<user>]` | Shows the users, their lists, and the hosts of each list. |
 | `wol-manager wake <list> [<host>]` | Wakes the hosts of a list, or one host of the list. |
-| `wol-manager check` | Reports configuration errors: invalid MAC or interface, reference to a missing host or list. |
+| `wol-manager check` | Reports configuration errors: invalid MAC or interface, invalid `enabled` value, reference to a missing host or list. |
 
 The router stores only the SHA-256 hash of each token. If a user loses their token, create a new one.
 
