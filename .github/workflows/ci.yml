@@ -160,14 +160,19 @@ jobs:
           gpg --batch --import .github/release-signers.asc
           git verify-tag "$TAG"
 
+      # As in uapi, a pre-release tag names the version that it prepares: v1.2.0-rc1
+      # is built from VERSION 1.2.0. Only the suffixes that the next step marks as a
+      # pre-release pass, so that no other tag makes a full release.
       - name: Verify tag matches VERSION
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           WANT="v$(sed -n '1p' VERSION)"
-          [ "$TAG" = "$WANT" ] || {
-            echo "ERROR: tag $TAG does not match VERSION ($WANT). Bump VERSION/CHANGELOG before tagging."
-            exit 1
-          }
+          case "$TAG" in
+            "$WANT"|"$WANT"-rc*|"$WANT"-alpha*|"$WANT"-beta*|"$WANT"-pre*) ;;
+            *)
+              echo "ERROR: tag $TAG does not match VERSION ($WANT, or $WANT-rcN, -alphaN, -betaN, -preN). Bump VERSION/CHANGELOG before tagging."
+              exit 1 ;;
+          esac
 
       - uses: actions/download-artifact@v8
         with:
@@ -181,8 +186,8 @@ jobs:
           TAG="${GITHUB_REF#refs/tags/}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             case "$TAG" in
-              # Semver: any tag with a hyphen is a pre-release (rc/alpha/beta/dev/...).
-              *-*) PRE=--prerelease ;;
+              # The suffixes of uapi, which the step above also allows.
+              *-rc*|*-alpha*|*-beta*|*-pre*) PRE=--prerelease ;;
               *) PRE= ;;
             esac
             sh scripts/release-notes.sh "$TAG" > /tmp/release-notes.md

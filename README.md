@@ -143,6 +143,8 @@ tests/vm/stop.sh
 
 A release is a signed tag `vX.Y.Z` that matches `VERSION`. CI verifies the signature against `.github/release-signers.asc`, runs all tests, and attaches the apk to the GitHub release. The release notes come from the `CHANGELOG.md` section of the version.
 
+A signed tag `vX.Y.Z-rcN`, `-alphaN`, `-betaN` or `-preN` makes a pre-release of the `VERSION` `X.Y.Z`. The apk of a pre-release has the version `X.Y.Z`. Its release notes come from the `X.Y.Z` section of `CHANGELOG.md`, or from `Unreleased` if that section does not exist yet.
+
 ## License
 
 [MIT](LICENSE)
