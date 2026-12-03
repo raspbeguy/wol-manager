@@ -9,7 +9,9 @@ KEY=id_ed25519
 
 if [ ! -f "$IMAGE_GZ" ]; then
 	echo "Downloading $IMAGE_URL"
-	curl -fsSL --retry 3 -o "$IMAGE_GZ.tmp" "$IMAGE_URL"
+	# As in uapi: the CDN can cut HTTP/2 streams (curl 92), and CI now downloads
+	# the image on each run.
+	curl -fsSL --http1.1 --retry 5 --retry-all-errors -o "$IMAGE_GZ.tmp" "$IMAGE_URL"
 	mv "$IMAGE_GZ.tmp" "$IMAGE_GZ"
 fi
 
