@@ -79,7 +79,7 @@ The router stores only the SHA-256 hash of each token. If a user loses their tok
 
 ## API
 
-Each request must have the header `Authorization: Bearer <token>`.
+Each request must have the header `Authorization: Bearer <token>`. The full reference, with the JSON fields, the errors and the order of the checks, is in [docs/api.md](docs/api.md).
 
 | Method | Path | Action |
 |---|---|---|
@@ -87,25 +87,11 @@ Each request must have the header `Authorization: Bearer <token>`.
 | `POST` | `/cgi-bin/wol/lists/<list>/wake` | Wakes all hosts of the list. |
 | `POST` | `/cgi-bin/wol/lists/<list>/hosts/<host>/wake` | Wakes one host of the list. |
 
-| Status | Cause |
-|---|---|
-| `200` | The request succeeded. |
-| `401` | The token is missing or unknown, or the user is disabled. |
-| `404` | Unknown path, list, or host, or the host is not in the list. A list that the user cannot wake also gets `404`, so that a token does not show the lists of other users. |
-| `405` | Wrong HTTP method. |
-| `500` | `etherwake` failed for one host or more. `results` gives the result for each host. |
-| `503` | The API is disabled (`globals.enabled` is `0`). |
-
 ```sh
 TOKEN=...   # given by the administrator
 
 curl -H "Authorization: Bearer $TOKEN" https://router/cgi-bin/wol/lists
 curl -X POST -H "Authorization: Bearer $TOKEN" https://router/cgi-bin/wol/lists/office/wake
-curl -X POST -H "Authorization: Bearer $TOKEN" https://router/cgi-bin/wol/lists/office/hosts/nas/wake
-```
-
-```json
-{ "list": "office", "results": [ { "host": "nas", "mac": "AA:BB:CC:DD:EE:01", "ok": true } ] }
 ```
 
 ## Security
