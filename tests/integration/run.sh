@@ -111,10 +111,20 @@ $(magic 020000000002)" "$frames"
 
 echo "--- syslog"
 log=$("$SSH" logread | sed -n "/$MARK/,\$p")
-expect "each wake is logged" 1 \
-	"$(echo "$log" | grep -c 'wol-manager: user=alice list=bureau host=nas mac=02:00:00:00:00:01 iface=br-lan result=ok')"
-expect "a failed wake is logged as an error" 1 \
-	"$(echo "$log" | grep -c 'wol-manager: user=bob list=labo host=broken .* result=error')"
+C='client=[0-9a-f.:]+'
+expect "each wake is logged as a notice, with the address of the client" 1 \
+	"$(echo "$log" | grep -cE "user\.notice wol-manager: $C user=alice list=bureau host=nas mac=02:00:00:00:00:01 iface=br-lan result=ok\$")"
+expect "a failed wake is logged as an error, with the exit code" 1 \
+	"$(echo "$log" | grep -cE "user\.err wol-manager: $C user=bob list=labo host=broken .* result=error rc=[0-9]+\$")"
+expect "a request without a token is logged as a warning (logread says warn)" 1 \
+	"$(echo "$log" | grep -cE "user\.warn wol-manager: $C user=- method=GET path=/lists status=401 error=missing_token\$")"
+expect "a request with an unknown token is logged" 1 \
+	"$(echo "$log" | grep -cE "wol-manager: $C user=- method=GET path=/lists status=401 error=unknown_token\$")"
+expect "each list read is logged as info (two reads above)" 2 \
+	"$(echo "$log" | grep -cE "user\.info wol-manager: $C user=alice method=GET path=/lists status=200\$")"
+expect "a new token is logged, without the token" 1 \
+	"$(echo "$log" | grep -cE "user\.notice wol-manager: token=new user=alice\$")"
+expect "no syslog line gives a token" 0 "$(echo "$log" | grep -c -e "$ALICE" -e "$BOB" || true)"
 
 echo "--- upgrade keeps the configuration"
 "$SSH" 'apk add --allow-untrusted --force-reinstall /tmp/wol-manager.apk' | tail -n 1

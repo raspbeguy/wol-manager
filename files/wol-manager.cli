@@ -101,7 +101,7 @@ case 'wake':
 	let failed = 0;
 
 	for (let h in hosts) {
-		const r = wm.wake(h, `user=admin-cli list=${args[0]}`);
+		const r = wm.wake(h, { user: 'admin-cli', list: args[0] });
 
 		printf('%s  %s  %s\n', r.host, r.mac, r.ok ? 'ok' : 'error');
 

@@ -29,6 +29,14 @@ define Package/wol-manager/conffiles
 /etc/config/wol_manager
 endef
 
+# The rpcd plugin of luci-app-wol-manager imports the library, and rpcd keeps
+# it in memory. Reload rpcd so that it uses the library of this package.
+define Package/wol-manager/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || [ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload
+exit 0
+endef
+
 define Build/Compile
 endef
 

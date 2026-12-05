@@ -11,6 +11,7 @@ const CONFIG = 'wol_manager';
 const ETHERWAKE = '/usr/bin/etherwake';
 const URANDOM = '/dev/urandom';
 const TOKEN_BYTES = 32;
+const LOG_VALUE_MAX = 128;
 
 const RE_ID = /^[A-Za-z0-9_]+$/;
 const RE_MAC = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
@@ -120,18 +121,33 @@ function check() {
 	return load().errors;
 }
 
-// Return the enabled user that owns this token, or null.
-function user_by_token(cfg, token) {
-	if (type(token) != 'string' || !match(token, RE_TOKEN))
-		return null;
+// Find the user of an Authorization header. Return { user } for an enabled
+// user. Else return { error }, with the reason for the system log:
+// missing_token, invalid_token, unknown_token or disabled_user. For
+// disabled_user, `user` is also set.
+function authenticate(cfg, header) {
+	if (header == null || header == '')
+		return { error: 'missing_token' };
 
-	const hash = sha256(token);
+	const m = match(header, /^bearer +([^ ]+)$/i);
 
-	for (let id, u in cfg.users)
-		if (u.enabled && u.token_hash == hash)
-			return u;
+	if (!m || !match(m[1], RE_TOKEN))
+		return { error: 'invalid_token' };
 
-	return null;
+	const hash = sha256(m[1]);
+	let disabled = null;
+
+	for (let id, u in cfg.users) {
+		if (u.token_hash != hash)
+			continue;
+
+		if (u.enabled)
+			return { user: u };
+
+		disabled ??= u;
+	}
+
+	return disabled ? { error: 'disabled_user', user: disabled } : { error: 'unknown_token' };
 }
 
 // Return the hosts to wake: all hosts of the list, or only `host_id` if it
@@ -148,13 +164,54 @@ function targets(cfg, list_id, host_id) {
 	return (host_id in list.hosts) ? [ cfg.hosts[host_id] ] : null;
 }
 
-// Send the magic packet. `who` describes the caller for the syslog line.
+// Make a value safe for one field of a syslog line. A space, a control
+// character, a byte outside ASCII and `%` become %XX: a value cannot add a
+// field or a line. An empty value becomes `-`. The result has 128 characters
+// or less.
+function log_value(v) {
+	v = (v == null) ? '' : `${v}`;
+
+	if (v == '')
+		return '-';
+
+	let s = '';
+
+	for (let i = 0; i < length(v); i++) {
+		const c = ord(v, i);
+		const e = (c > 0x20 && c < 0x7f && c != 0x25) ? chr(c) : sprintf('%%%02X', c);
+
+		if (length(s) + length(e) > LOG_VALUE_MAX)
+			break;
+
+		s += e;
+	}
+
+	return s;
+}
+
+// Write one line to the system log, with the tag `wol-manager` and the
+// facility `user`. `fields` is an object: each key gives one `key=value`
+// field, in the order of the object.
+function log(prio, fields) {
+	const line = [];
+
+	for (let k, v in fields)
+		push(line, `${k}=${log_value(v)}`);
+
+	system([ 'logger', '-t', 'wol-manager', '-p', `user.${prio}`, join(' ', line) ]);
+}
+
+// Send the magic packet. `who` is an object with the first fields of the
+// syslog line: the caller and the list.
 function wake(host, who) {
 	const rc = system([ ETHERWAKE, '-i', host.iface, host.mac ]);
 	const ok = (rc == 0);
+	const fields = { ...who, host: host.id, mac: host.mac, iface: host.iface, result: ok ? 'ok' : 'error' };
 
-	system([ 'logger', '-t', 'wol-manager',
-		`${who} host=${host.id} mac=${host.mac} iface=${host.iface} result=${ok ? 'ok' : 'error ' + rc}` ]);
+	if (!ok)
+		fields.rc = rc;
+
+	log(ok ? 'notice' : 'err', fields);
 
 	return { host: host.id, mac: host.mac, ok };
 }
@@ -178,6 +235,7 @@ function token_new(user_id) {
 
 	uci.set(CONFIG, user_id, 'token_hash', sha256(token));
 	uci.commit(CONFIG);
+	log('notice', { token: 'new', user: user_id });
 
 	return token;
 }
@@ -191,8 +249,9 @@ function token_revoke(user_id) {
 
 	uci.delete(CONFIG, user_id, 'token_hash');
 	uci.commit(CONFIG);
+	log('notice', { token: 'revoked', user: user_id });
 
 	return true;
 }
 
-export { is_id, load, check, user_by_token, targets, wake, token_new, token_revoke };
+export { is_id, load, check, authenticate, targets, log, wake, token_new, token_revoke };

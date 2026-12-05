@@ -186,14 +186,84 @@ A list that the user cannot wake gets the same `404` as a list that does not exi
 
 ## System log
 
-Each wake writes one line to the system log of the router, with the tag `wol-manager`:
+The API, the CLI and the token commands write lines to the system log of the router. Each line has the tag `wol-manager` and the facility `user`. To read the lines, run `logread -e wol-manager` on the router:
 
 ```
-wol-manager: user=alice list=office host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan.1 result=ok
-wol-manager: user=alice list=lab host=printer mac=AA:BB:CC:DD:EE:03 iface=br-lan.1 result=error 1
+Sat Dec  5 10:12:01 2026 user.info wol-manager: client=10.50.30.2 user=alice method=GET path=/lists status=200
+Sat Dec  5 10:12:04 2026 user.notice wol-manager: client=10.50.30.2 user=alice list=office host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan.1 result=ok
+Sat Dec  5 10:12:09 2026 user.err wol-manager: client=10.50.30.2 user=alice list=lab host=printer mac=AA:BB:CC:DD:EE:03 iface=br-lan.1 result=error rc=1
+Sat Dec  5 10:15:30 2026 user.warn wol-manager: client=203.0.113.7 user=- method=POST path=/lists/office/wake status=401 error=unknown_token
+Sat Dec  5 10:20:00 2026 user.notice wol-manager: token=new user=bob
 ```
 
-After `result=error`, the line gives the exit code of `etherwake`. A request that wakes no host writes no line. To read the lines, run `logread -e wol-manager` on the router.
+### Format
+
+A line is a list of `key=value` fields, with one space between two fields.
+
+- A value has no space. An unknown value is `-`.
+- In a value, a space, a control character, a byte outside ASCII and `%` are written as `%XX` (hexadecimal). Thus a request cannot add a field or a line.
+- A value has 128 characters or less. A longer value is cut.
+- No line gives a token.
+
+### Lines of the API
+
+Each request to the API writes one line or more:
+
+- A request that wakes hosts writes one line for each host.
+- Any other request writes one line. This includes a refused request, and the wake of a list with no valid host.
+
+The line of a host that a request wakes has these fields:
+
+| Field | Description |
+|---|---|
+| `client` | The IP address of the client, as `uhttpd` gives it (`REMOTE_ADDR`). |
+| `user` | The identifier of the user. |
+| `list` | The identifier of the list. |
+| `host` | The identifier of the host. |
+| `mac` | The MAC address of the host. |
+| `iface` | The interface that sent the magic packet. |
+| `result` | `ok`, or `error` if `etherwake` failed. |
+| `rc` | Only if `result` is `error`: the exit code of `etherwake`. |
+
+The line of any other request has these fields:
+
+| Field | Description |
+|---|---|
+| `client` | The IP address of the client, as `uhttpd` gives it (`REMOTE_ADDR`). |
+| `user` | The identifier of the user. `-` if the API did not find the user of the token. For `disabled_user`, the disabled user. |
+| `method` | The HTTP method. |
+| `path` | The part of the path after `/cgi-bin/wol`, without the query string. |
+| `status` | The HTTP status of the response. |
+| `error` | Only for a refused request: the cause, from the table below. |
+
+| `error` | Status | Cause |
+|---|---|---|
+| `service_disabled` | `503` | `globals.enabled` is false, or has an invalid value. The API did not read the token. |
+| `missing_token` | `401` | The request has no `Authorization` header. |
+| `invalid_token` | `401` | The header is not `Bearer <token>`, or the token is not 64 lowercase hexadecimal digits. |
+| `unknown_token` | `401` | No user has this token. |
+| `disabled_user` | `401` | The token is the token of a disabled user. |
+| `unknown_endpoint` | `404` | The path is not one of the three paths of the API. |
+| `method_not_allowed` | `405` | The method is not the method of the path. |
+| `unknown_list` | `404` | The list does not exist, or the user cannot wake it. |
+| `host_not_in_list` | `404` | The host does not exist, is not in the list, or is invalid. |
+
+All `401` responses have the same body. The `error` field gives the cause to the administrator, but not to the client.
+
+### Lines of the CLI and of the tokens
+
+- `wol-manager wake` writes one line for each host, as the API does. The line has `user=admin-cli` and no `client` field.
+- A new token writes `token=new user=<user>`, from `wol-manager token` or from the `Generate` button of LuCI.
+- `wol-manager revoke` writes `token=revoked user=<user>`.
+
+### Priorities
+
+| Priority | `logread` shows | Lines |
+|---|---|---|
+| `info` | `user.info` | A request that succeeded and woke no host. |
+| `notice` | `user.notice` | A wake that succeeded. A new or revoked token. |
+| `warning` | `user.warn` | A refused request. |
+| `err` | `user.err` | A wake that failed. |
 
 ## Security
 
@@ -202,3 +272,4 @@ After `result=error`, the line gives the exit code of `etherwake`. A request tha
 - If the certificate is self-signed, give it to `curl` with `--cacert`. Do not use `-k` in production.
 - `uhttpd` also serves LuCI on the same port. Do not open the API to the WAN without a dedicated firewall rule.
 - The API has no rate limit.
+- Each refused request writes a line to the system log, also a request without a token. A client that sends many requests can fill the log buffer of the router, and push out the older lines. Limit the access to the API with the firewall. To keep the lines, send the system log to a remote server (`log_ip` in `/etc/config/system`).
