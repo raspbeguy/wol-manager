@@ -7,6 +7,19 @@ fields) and the UCI options are the public surface.
 
 ## [Unreleased]
 
+### Added
+
+- The syslog lines of the API give the IP address of the client: `client=`.
+- A syslog line for each request to the API that wakes no host: a read of the lists, a refused request (`401`, `404`, `405`, `503`), or the wake of a list with no valid host. For a refused request, `error=` gives the cause, also the cause of a `401`, which the response does not give.
+- A syslog line for each new or revoked token, from the CLI or from LuCI. The line does not give the token.
+- Syslog priorities: `info`, `notice`, `warning` and `err`.
+- The values in the syslog lines are encoded (`%XX`) and cut to 128 characters, so a request path cannot add a field or a line.
+
+### Changed
+
+- The syslog line of a wake that failed gives the exit code of `etherwake` in a field: `result=error rc=1`. Before, it was `result=error 1`.
+- The syslog lines of the API begin with `client=`.
+
 ## [1.0.0] - 2026-12-04
 
 First release. The package needs OpenWrt 25.12 or later (apk). The LuCI page

@@ -32,9 +32,14 @@ rc() { "$@" >/dev/null 2>&1 && echo 0 || echo $?; }
 
 # Arguments: method, path, optional token.
 cgi() {
-	env REQUEST_METHOD="$1" PATH_INFO="$2" HTTP_AUTHORIZATION="${3:+Bearer $3}" \
+	env REMOTE_ADDR=192.0.2.10 REQUEST_METHOD="$1" PATH_INFO="$2" HTTP_AUTHORIZATION="${3:+Bearer $3}" \
 		ucode -L "$T/lib" files/wol.cgi | tr -d '\r'
 }
+# The syslog lines of the calls since the last `: > "$MOCK_LOG"`, without the
+# tag and the priority.
+logged() { sed -n 's/^logger -t wol-manager -p user\.[a-z]* //p' "$MOCK_LOG"; }
+# The priority of the only syslog line.
+prio() { sed -n 's/^logger -t wol-manager -p user\.\([a-z]*\) .*/\1/p' "$MOCK_LOG"; }
 status() { cgi "$@" | sed -n '1s/^Status: \([0-9]*\).*/\1/p'; }
 
 # Prints a ucode expression evaluated on the JSON body of the response, bound to `r`.
@@ -113,34 +118,98 @@ expect "wake a list: 200" 200 "$(status POST /lists/bureau/wake "$ALICE")"
 expect "etherwake gets the interface and the MAC of each host, once" \
 "etherwake -i br-lan AA:BB:CC:DD:EE:01
 etherwake -i lan2 AA:BB:CC:DD:EE:02" "$(grep '^etherwake' "$MOCK_LOG")"
-expect "each wake is logged with the user and the list" 2 "$(grep -c '^logger -t wol-manager user=alice list=bureau host=.* result=ok$' "$MOCK_LOG")"
+expect "each wake is logged with the client, the user and the list" \
+"client=192.0.2.10 user=alice list=bureau host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan result=ok
+client=192.0.2.10 user=alice list=bureau host=pc_alice mac=AA:BB:CC:DD:EE:02 iface=lan2 result=ok" "$(logged)"
+expect "a wake that succeeds is a notice" "notice notice" "$(prio | tr '\n' ' ' | sed 's/ $//')"
 : > "$MOCK_LOG"
 expect "wake one host of a list" "pc_alice" "$(field "join(',', map(r.results, (x) => x.host))" POST /lists/bureau/hosts/pc_alice/wake "$ALICE")"
 expect "only that host is woken" 1 "$(grep -c '^etherwake' "$MOCK_LOG")"
+: > "$MOCK_LOG"
 expect "a failed etherwake gives 500" 500 "$(status POST /lists/labo/wake "$BOB")"
+expect "a failed wake is logged as an error, with the exit code of etherwake" \
+	"user.err client=192.0.2.10 user=bob list=labo host=srv_labo mac=AA:BB:CC:DD:EE:03 iface=br-lan result=error rc=1" \
+	"$(sed -n 's/^logger -t wol-manager -p //p' "$MOCK_LOG" | grep srv_labo)"
 expect "the 500 body gives the result of each host" "nas=true,srv_labo=false" \
 	"$(field "join(',', map(r.results, (x) => x.host + '=' + x.ok))" POST /lists/labo/wake "$BOB")"
 
 echo "--- token lifecycle"
 OLD=$ALICE
+: > "$MOCK_LOG"
 ALICE=$(cli token alice 2>/dev/null)
+expect "a new token is logged, without the token" "token=new user=alice" "$(logged)"
 expect "a new token replaces the old one" 401 "$(status GET /lists "$OLD")"
 expect "the new token works" 200 "$(status GET /lists "$ALICE")"
+: > "$MOCK_LOG"
 cli revoke bob
+expect "a revoke is logged" "token=revoked user=bob" "$(logged)"
 expect "a revoked token is refused" 401 "$(status GET /lists "$BOB")"
 expect "revoke of an unknown user fails" 1 "$(rc cli revoke nobody)"
 
 echo "--- CLI"
 expect "wake from the CLI exits 1 if a host fails" 1 "$(rc cli wake labo)"
+: > "$MOCK_LOG"
 expect "wake of one host from the CLI" 0 "$(rc cli wake bureau nas)"
+expect "a wake from the CLI is logged without a client" \
+	"user=admin-cli list=bureau host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan result=ok" "$(logged)"
 expect "wake of a host outside the list fails" 1 "$(rc cli wake bureau srv_labo)"
 expect "show prints each user" "alice bob dave eve fred gus hal" "$(cli show | grep -v '^ ' | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
 expect "show of an unknown user fails" 1 "$(rc cli show nobody)"
 expect "no command prints the usage and fails" 1 "$(rc cli)"
 
+echo "--- system log of the requests that wake no host"
+# Arguments: expected line, method, path, optional token.
+expect_line() {
+	: > "$MOCK_LOG"
+	cgi "$2" "$3" "${4:-}" >/dev/null
+	expect "$2 $3 ${4:+(token)}: $1" "$1" "$(logged)"
+}
+expect_line "client=192.0.2.10 user=alice method=GET path=/lists status=200" GET /lists "$ALICE"
+expect "a request that succeeds is info" info "$(prio)"
+expect_line "client=192.0.2.10 user=- method=GET path=/lists status=401 error=missing_token" GET /lists
+expect "a refused request is a warning" warning "$(prio)"
+expect_line "client=192.0.2.10 user=- method=GET path=/lists status=401 error=invalid_token" GET /lists "x'; rm -rf /"
+expect_line "client=192.0.2.10 user=- method=GET path=/lists status=401 error=unknown_token" \
+	GET /lists 0000000000000000000000000000000000000000000000000000000000000000
+expect_line "client=192.0.2.10 user=dave method=GET path=/lists status=401 error=disabled_user" GET /lists "$DAVE"
+expect_line "client=192.0.2.10 user=alice method=POST path=/lists/bureau status=404 error=unknown_endpoint" \
+	POST /lists/bureau "$ALICE"
+expect_line "client=192.0.2.10 user=alice method=GET path=/lists/bureau/wake status=405 error=method_not_allowed" \
+	GET /lists/bureau/wake "$ALICE"
+expect_line "client=192.0.2.10 user=alice method=POST path=/lists/labo/wake status=404 error=unknown_list" \
+	POST /lists/labo/wake "$ALICE"
+expect_line "client=192.0.2.10 user=alice method=POST path=/lists/bureau/hosts/srv_labo/wake status=404 error=host_not_in_list" \
+	POST /lists/bureau/hosts/srv_labo/wake "$ALICE"
+expect_line "client=192.0.2.10 user=gus method=POST path=/lists/vide/wake status=200" POST /lists/vide/wake "$GUS"
+: > "$MOCK_LOG"
+env REQUEST_METHOD=GET PATH_INFO=/lists HTTP_AUTHORIZATION="Basic YWxpY2U6eA==" ucode -L "$T/lib" files/wol.cgi >/dev/null
+expect "another scheme: invalid_token, and no client without REMOTE_ADDR" \
+	"client=- user=- method=GET path=/lists status=401 error=invalid_token" "$(logged)"
+: > "$MOCK_LOG"
+cgi GET "$(printf '/lists/a b\nuser=root%%/\303\251')" "$ALICE" >/dev/null
+expect "a space, a new line, % and a byte outside ASCII in the path become %XX" \
+	"client=192.0.2.10 user=alice method=GET path=/lists/a%20b%0Auser=root%25/%C3%A9 status=404 error=unknown_endpoint" "$(logged)"
+expect "a path cannot add a line" 1 "$(wc -l < "$MOCK_LOG" | tr -d ' ')"
+: > "$MOCK_LOG"
+cgi GET "/$(printf '%0300d' 0)" "$ALICE" >/dev/null
+expect "a long path is cut to 128 characters" 128 "$(logged | sed 's/.* path=\([^ ]*\) .*/\1/' | tr -d '\n' | wc -c | tr -d ' ')"
+: > "$MOCK_LOG"
+cgi GET "/$(printf '%0126d' 0)é" "$ALICE" >/dev/null
+expect "the cut does not split a %XX" "/$(printf '%0126d' 0)" "$(logged | sed 's/.* path=\([^ ]*\) .*/\1/')"
+: > "$MOCK_LOG"
+cgi GET /lists "$ALICE" >/dev/null
+cgi POST /lists/bureau/wake "$ALICE" >/dev/null
+cgi GET /lists/nope "$ALICE" >/dev/null
+cgi GET /lists "$DAVE" >/dev/null
+expect "the requests above wrote their lines" 5 "$(grep -c '^logger ' "$MOCK_LOG")"
+expect "no syslog line gives a token" 0 "$(grep -c -e "$ALICE" -e "$DAVE" "$MOCK_LOG" || true)"
+
 echo "--- global switch"
 sed -i 's/"enabled": "1", "iface"/"enabled": "0", "iface"/' "$T/config.json"
+: > "$MOCK_LOG"
 expect "disabled API: 503" 503 "$(status GET /lists "$ALICE")"
+expect "a request to the disabled API is logged before the token is read" \
+	"client=192.0.2.10 user=- method=GET path=/lists status=503 error=service_disabled" "$(logged)"
 sed -i 's/"enabled": "0", "iface"/"enabled": "no", "iface"/' "$T/config.json"
 expect "API disabled with 'no': 503" 503 "$(status GET /lists "$ALICE")"
 sed -i 's/"enabled": "no", "iface"/"enabled": "nope", "iface"/' "$T/config.json"

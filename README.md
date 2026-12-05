@@ -99,7 +99,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" https://router/cgi-bin/wol/lists/
 - Use HTTPS: each request carries the token. To see the `uhttpd` configuration, run `uci show uhttpd.main`.
 - If the certificate is self-signed, give it to `curl` with `--cacert`. Do not use `-k` in production.
 - Do not open the API to the WAN without a dedicated firewall rule. `uhttpd` also serves LuCI on the same port.
-- Each wake writes a line to the system log with the user, the list, the host, and the result. To read these lines, run `logread -e wol-manager`.
+- Each request to the API, each wake and each token change writes a line to the system log. The lines of the API give the address of the client, and the cause of a refusal. To read these lines, run `logread -e wol-manager`. For the format, see [docs/api.md](docs/api.md#system-log).
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
