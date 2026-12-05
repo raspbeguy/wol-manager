@@ -11,7 +11,7 @@ fields) and the UCI options are the public surface.
 
 - The syslog lines of the API give the IP address of the client: `client=`.
 - A syslog line for each request to the API that wakes no host: a read of the lists, a refused request (`401`, `404`, `405`, `503`), or the wake of a list with no valid host. For a refused request, `error=` gives the cause, also the cause of a `401`, which the response does not give.
-- A syslog line for each new or revoked token, from the CLI or from LuCI. The line does not give the token.
+- A syslog line for each new or revoked token from `wol-manager token`, `wol-manager revoke` or the `Generate` button of LuCI. The line does not give the token. Other changes of a token, for example the removal of a user in LuCI, write no line.
 - Syslog priorities: `info`, `notice`, `warning` and `err`.
 - The values in the syslog lines are encoded (`%XX`) and cut to 128 characters, so a request path cannot add a field or a line.
 
@@ -19,10 +19,12 @@ fields) and the UCI options are the public surface.
 
 - The syslog line of a wake that failed gives the exit code of `etherwake` in a field: `result=error rc=1`. Before, it was `result=error 1`.
 - The syslog lines of the API begin with `client=`.
+- In the library `wol_manager`, `wake(host, who)` takes an object of syslog fields for `who`. A string, as in 1.0.0, gives no field, and the wake still occurs. `authenticate()` replaces `user_by_token()`. The library is not part of the public surface.
 
 ### Fixed
 
 - An install or an upgrade of `wol-manager` reloads `rpcd`. Before, the `Generate` button of LuCI used the previous version of the library until the next restart of `rpcd`.
+- `wol-manager token`, `wol-manager revoke` and the `Generate` button of LuCI fail if the configuration cannot be written, for example when the overlay is full. Before, they reported a success, and the token did not change.
 
 ## [1.0.0] - 2026-12-04
 

@@ -192,21 +192,38 @@ function log_value(v) {
 // Write one line to the system log, with the tag `wol-manager` and the
 // facility `user`. `fields` is an object: each key gives one `key=value`
 // field, in the order of the object.
+//
+// If the line cannot be written, the line is lost and the caller goes on.
+// system() throws if fork() or waitpid() fails, for example when the router
+// has no free memory. The log must not stop a token change after its commit,
+// or a response of the API.
 function log(prio, fields) {
 	const line = [];
 
 	for (let k, v in fields)
 		push(line, `${k}=${log_value(v)}`);
 
-	system([ 'logger', '-t', 'wol-manager', '-p', `user.${prio}`, join(' ', line) ]);
+	try {
+		system([ 'logger', '-t', 'wol-manager', '-p', `user.${prio}`, join(' ', line) ]);
+	}
+	catch (e) {
+		// Nothing to do: there is no other place to report the error.
+	}
 }
 
 // Send the magic packet. `who` is an object with the first fields of the
-// syslog line: the caller and the list.
+// syslog line: the caller and the list. Another value of `who` gives no
+// field. Thus a script that gives a string, as for wol-manager 1.0.0, still
+// wakes all its hosts.
 function wake(host, who) {
 	const rc = system([ ETHERWAKE, '-i', host.iface, host.mac ]);
 	const ok = (rc == 0);
-	const fields = { ...who, host: host.id, mac: host.mac, iface: host.iface, result: ok ? 'ok' : 'error' };
+	const fields = (type(who) == 'object') ? { ...who } : {};
+
+	fields.host = host.id;
+	fields.mac = host.mac;
+	fields.iface = host.iface;
+	fields.result = ok ? 'ok' : 'error';
 
 	if (!ok)
 		fields.rc = rc;
@@ -216,10 +233,18 @@ function wake(host, who) {
 	return { host: host.id, mac: host.mac, ok };
 }
 
+// Write the changes of `uci` to the configuration. Throw if the write fails:
+// the caller must not report, or log, a change that did not occur.
+function commit(uci) {
+	if (!uci.commit(CONFIG))
+		die(`cannot write the configuration: ${uci.error() ?? 'unknown error'}`);
+}
+
 // Create a new token for an existing user. Only the SHA-256 hash is stored.
 // Return the token in clear text, or null if the user does not exist. Throw
-// if there are no random bytes: the user exists, and the caller must not say
-// otherwise. The previous token stays valid in that case.
+// if there are no random bytes, or if the configuration cannot be written:
+// the user exists, and the caller must not say otherwise. The previous token
+// stays valid in these cases.
 function token_new(user_id) {
 	const uci = cursor();
 
@@ -234,13 +259,14 @@ function token_new(user_id) {
 	const token = hexenc(raw);
 
 	uci.set(CONFIG, user_id, 'token_hash', sha256(token));
-	uci.commit(CONFIG);
+	commit(uci);
 	log('notice', { token: 'new', user: user_id });
 
 	return token;
 }
 
-// Remove the token of a user. Return false if the user does not exist.
+// Remove the token of a user. Return false if the user does not exist. Throw
+// if the configuration cannot be written: the token stays valid in that case.
 function token_revoke(user_id) {
 	const uci = cursor();
 
@@ -248,7 +274,7 @@ function token_revoke(user_id) {
 		return false;
 
 	uci.delete(CONFIG, user_id, 'token_hash');
-	uci.commit(CONFIG);
+	commit(uci);
 	log('notice', { token: 'revoked', user: user_id });
 
 	return true;

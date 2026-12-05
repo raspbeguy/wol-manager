@@ -204,6 +204,7 @@ A line is a list of `key=value` fields, with one space between two fields.
 - In a value, a space, a control character, a byte outside ASCII and `%` are written as `%XX` (hexadecimal). Thus a request cannot add a field or a line.
 - A value has 128 characters or less. A longer value is cut.
 - No line gives a token.
+- If `logger` cannot run, for example when the router has no free memory, the line is lost. The request, the wake or the token change does not fail because of this.
 
 ### Lines of the API
 
@@ -255,6 +256,8 @@ All `401` responses have the same body. The `error` field gives the cause to the
 - `wol-manager wake` writes one line for each host, as the API does. The line has `user=admin-cli` and no `client` field.
 - A new token writes `token=new user=<user>`, from `wol-manager token` or from the `Generate` button of LuCI.
 - `wol-manager revoke` writes `token=revoked user=<user>`.
+- If the configuration cannot be written, the token does not change, and no line is written. Then `wol-manager token` and `wol-manager revoke` exit with status 1.
+- Other changes of a token write no line. For example, the removal of a user in LuCI, or a change of `token_hash` with `uci`.
 
 ### Priorities
 

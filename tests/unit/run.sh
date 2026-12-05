@@ -10,6 +10,7 @@ mkdir "$T/lib"
 cp tests/mock/uci.uc tests/mock/digest.uc "$T/lib/"
 sed -e "s#'/usr/bin/etherwake'#'$PWD/tests/mock/bin/etherwake'#" -e "s#'/dev/urandom'#'$T/urandom'#" \
 	files/wol_manager.uc > "$T/lib/wol_manager.uc"
+echo "signal('SIGCHLD', 'ignore');" > "$T/lib/nochld.uc"
 ln -s /dev/urandom "$T/urandom"
 cp tests/unit/config.json "$T/config.json"
 
@@ -28,6 +29,17 @@ expect() {
 }
 
 cli() { ucode -L "$T/lib" files/wol-manager.cli "$@"; }
+# The CLI with a configuration that cannot be written (see tests/mock/uci.uc).
+cli_ro() { MOCK_UCI_READONLY=1 ucode -L "$T/lib" files/wol-manager.cli "$@"; }
+# The CLI and the CGI with SIGCHLD ignored (the preloaded module nochld), so
+# that waitpid() fails and system() throws, as fork() does on a router with no
+# free memory. Thus `logger` cannot run. Do not use them for a wake: etherwake
+# also goes through system().
+cli_nolog() { ucode -L "$T/lib" -l nochld files/wol-manager.cli "$@"; }
+cgi_nolog() {
+	env REQUEST_METHOD="$1" PATH_INFO="$2" HTTP_AUTHORIZATION="${3:+Bearer $3}" \
+		ucode -L "$T/lib" -l nochld files/wol.cgi | tr -d '\r'
+}
 rc() { "$@" >/dev/null 2>&1 && echo 0 || echo $?; }
 
 # Arguments: method, path, optional token.
@@ -146,12 +158,47 @@ expect "a revoke is logged" "token=revoked user=bob" "$(logged)"
 expect "a revoked token is refused" 401 "$(status GET /lists "$BOB")"
 expect "revoke of an unknown user fails" 1 "$(rc cli revoke nobody)"
 
+echo "--- configuration that cannot be written"
+: > "$MOCK_LOG"
+expect "a new token that cannot be saved: the CLI says so" \
+	"wol-manager: cannot write the configuration: I/O error" "$(cli_ro token alice 2>&1 >/dev/null)"
+expect "a new token that cannot be saved: the CLI exits 1" 1 "$(rc cli_ro token alice)"
+expect "a new token that cannot be saved: the previous token stays valid" 200 "$(status GET /lists "$ALICE")"
+expect "a revoke that cannot be saved: the CLI says so" \
+	"wol-manager: cannot write the configuration: I/O error" "$(cli_ro revoke alice 2>&1 >/dev/null)"
+expect "a revoke that cannot be saved: the CLI exits 1" 1 "$(rc cli_ro revoke alice)"
+expect "a revoke that cannot be saved: the token stays valid" 200 "$(status GET /lists "$ALICE")"
+expect "a token change that cannot be saved writes no token line" 0 "$(grep -c ' token=' "$MOCK_LOG" || true)"
+
+echo "--- system log that cannot be written"
+OLD=$ALICE
+expect "logger cannot run: it is the cause of the tests below" \
+	"Runtime error: waitpid(): No child process" "$(ucode -L "$T/lib" -l nochld -e "system(['true']);" 2>&1 | head -n 1)"
+ALICE=$(cli_nolog token alice 2>/dev/null) || true
+expect "no log: the CLI still prints the new token" 1 "$(echo "$ALICE" | grep -cE '^[0-9a-f]{64}$')"
+expect "no log: the new token replaces the old one" 401 "$(status GET /lists "$OLD")"
+expect "no log: the new token works" 200 "$(status GET /lists "$ALICE")"
+expect "no log: a revoke still succeeds" 0 "$(rc cli_nolog revoke fred)"
+expect "no log: the revoked token is removed" "fred (disabled, token: none)" "$(cli show fred | head -n 1)"
+expect "no log: a refused request still gets its status and its body" "$(cgi GET /lists)" "$(cgi_nolog GET /lists)"
+expect "no log: a request that succeeds still gets its status and its body" \
+	"$(cgi GET /lists "$ALICE")" "$(cgi_nolog GET /lists "$ALICE")"
+
 echo "--- CLI"
 expect "wake from the CLI exits 1 if a host fails" 1 "$(rc cli wake labo)"
 : > "$MOCK_LOG"
 expect "wake of one host from the CLI" 0 "$(rc cli wake bureau nas)"
 expect "a wake from the CLI is logged without a client" \
 	"user=admin-cli list=bureau host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan result=ok" "$(logged)"
+: > "$MOCK_LOG"
+expect "wake() with the string of 1.0.0, or with no caller, wakes all hosts" "true,true true" \
+	"$(ucode -L "$T/lib" -e "import * as wm from 'wol_manager';
+		const h = wm.targets(wm.load(), 'bureau');
+		print(join(',', map(h, (x) => wm.wake(x, 'user=cron list=bureau').ok)), ' ', wm.wake(h[0]).ok, '\n');")"
+expect "wake() without a caller object logs the fields of the host only" \
+"host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan result=ok
+host=pc_alice mac=AA:BB:CC:DD:EE:02 iface=lan2 result=ok
+host=nas mac=AA:BB:CC:DD:EE:01 iface=br-lan result=ok" "$(logged)"
 expect "wake of a host outside the list fails" 1 "$(rc cli wake bureau srv_labo)"
 expect "show prints each user" "alice bob dave eve fred gus hal" "$(cli show | grep -v '^ ' | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
 expect "show of an unknown user fails" 1 "$(rc cli show nobody)"

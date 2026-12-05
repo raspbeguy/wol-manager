@@ -65,7 +65,16 @@ case 'revoke':
 	if (length(args) != 1)
 		usage();
 
-	if (!wm.token_revoke(args[0]))
+	let revoked;
+
+	try {
+		revoked = wm.token_revoke(args[0]);
+	}
+	catch (e) {
+		die(e.message);
+	}
+
+	if (!revoked)
 		die(`unknown user '${args[0]}'`);
 
 	break;

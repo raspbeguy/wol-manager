@@ -37,7 +37,10 @@ function cursor() {
 			delete find(db, config, section)[option];
 			return true;
 		},
-		commit: (config) => writefile(path, sprintf('%J', db)) != null
+		// With $MOCK_UCI_READONLY set, the commit fails as the commit of a
+		// full overlay: it returns null, and error() gives the cause.
+		commit: (config) => !getenv('MOCK_UCI_READONLY') && writefile(path, sprintf('%J', db)) != null || null,
+		error: () => 'I/O error'
 	};
 }
 
