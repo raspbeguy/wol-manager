@@ -20,6 +20,10 @@ fields) and the UCI options are the public surface.
 - The syslog line of a wake that failed gives the exit code of `etherwake` in a field: `result=error rc=1`. Before, it was `result=error 1`.
 - The syslog lines of the API begin with `client=`.
 
+### Fixed
+
+- An install or an upgrade of `wol-manager` reloads `rpcd`. Before, the `Generate` button of LuCI used the previous version of the library until the next restart of `rpcd`.
+
 ## [1.0.0] - 2026-12-04
 
 First release. The package needs OpenWrt 25.12 or later (apk). The LuCI page
